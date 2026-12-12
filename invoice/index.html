@@ -38,6 +38,7 @@
   .foot { text-align: center; color: #9ca3af; font-size: 11px; padding: 14px; }
   .msg { text-align: center; padding: 60px 20px; color: #6b7280; line-height: 1.5; }
   .msg h2 { color: #16213e; font-size: 20px; margin-bottom: 8px; }
+  .doc canvas { display: block; width: 100%; height: auto; background: #fff; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.10); margin-bottom: 12px; }
   .hide { display: none !important; }
   .spin { display: inline-block; width: 26px; height: 26px; border: 3px solid #e5e7eb; border-top-color: #16213e; border-radius: 50%; animation: s .8s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
@@ -49,7 +50,11 @@
     <div id="erro" class="msg hide"><h2 id="erroTtl"></h2><p id="erroTxt"></p></div>
 
     <div id="conteudo" class="hide">
-      <div class="card">
+      <!-- A fatura de verdade (as páginas do PDF), para o dono conferir antes
+           de mandar (Daniel, 12/12/2026). O resumo abaixo fica só enquanto o
+           PDF carrega, ou se ele não puder ser desenhado. -->
+      <div id="doc" class="doc hide"></div>
+      <div class="card" id="resumo">
         <div class="top">
           <div class="brand">Help<span>Dol</span></div>
           <div class="title" id="empresa"></div>
@@ -140,6 +145,37 @@
     return d;
   }
 
+  /// Desenha as páginas do PDF na própria página. Se a biblioteca não
+  /// carregar, o resumo continua na tela e o link "Abrir o PDF" resolve.
+  var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  function desenharPdf(blob) {
+    var s = document.createElement('script');
+    s.src = PDFJS + 'pdf.min.js';
+    s.onload = function () {
+      var lib = window.pdfjsLib;
+      if (!lib) return;
+      lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+      blob.arrayBuffer().then(function (buf) { return lib.getDocument({ data: buf }).promise; }).then(function (pdf) {
+        var caixa = $('doc'); caixa.innerHTML = '';
+        var fila = Promise.resolve();
+        for (var n = 1; n <= Math.min(pdf.numPages, 8); n++) (function (n) {
+          fila = fila.then(function () { return pdf.getPage(n); }).then(function (pg) {
+            var vp = pg.getViewport({ scale: 2 });
+            var cv = document.createElement('canvas');
+            cv.width = vp.width; cv.height = vp.height;
+            caixa.appendChild(cv);
+            return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          });
+        })(n);
+        return fila;
+      }).then(function () {
+        $('doc').classList.remove('hide');
+        $('resumo').classList.add('hide');
+      }).catch(function () { $('doc').classList.add('hide'); $('resumo').classList.remove('hide'); });
+    };
+    document.head.appendChild(s);
+  }
+
   var pdfArquivo = null; // o PDF já baixado, para o compartilhar abrir no toque
   var pdfPedido = false;
 
@@ -179,6 +215,7 @@
       pdfPedido = true;
       fetch(f.pdf_url).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) {
         pdfArquivo = new File([b], 'Invoice-' + f.codigo + '.pdf', { type: 'application/pdf' });
+        desenharPdf(b);
       }).catch(function () {});
     }
 
